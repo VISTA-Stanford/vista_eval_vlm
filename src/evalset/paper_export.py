@@ -78,7 +78,9 @@ def export_evalset_file(
             "case_id": a["case_id"].astype(str),
             "question_id": a["question_id"],
             "step": a["step"].astype(int),
-            "probability": np.nan if yesno else a["score"].astype(float),
+            # a yes/no run from an open-weight model also carries its token P(yes) (p_yes -> score); keep it, so Fig 2
+            # can score it as a probability. API models give no p_yes, so their probability stays empty as before.
+            "probability": a["score"].astype(float),
             "answer": a["answer"].where(a["answer"].isin(["yes", "no"]), None)
             if yesno
             else None,

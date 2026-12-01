@@ -339,3 +339,17 @@ def test_ct_findings_rows_one_row_per_scan_and_finding(tmp_path):
 
     out = PE.export_agent_answers(d, "agents/x/test", "r/program-v4", "t", [str(f)], "how")
     PE.check_layout(out)
+
+
+def test_yes_no_run_with_token_probability_keeps_it(tmp_path):
+    """An open-weight yes/no run carries p_yes (token P(yes)); the export keeps it as the probability, unchanged."""
+    f, root = _answers(tmp_path, prob=False)
+    raw = pd.read_csv(f, dtype={"case_id": str, "person_id": str})
+    raw["p_yes"] = np.linspace(0.05, 0.95, len(raw))
+    raw.to_csv(f, index=False)
+    d = PE.export_evalset_file(f, runs_root=root)
+    want = raw[raw.split == "test"].set_index(["case_id", "question_id"]).p_yes
+    got = d.set_index(["case_id", "question_id"]).probability
+    assert got.to_dict() == pytest.approx(want.loc[got.index].to_dict())
+    assert set(d.answer) <= {"yes", "no"}
+    PE.check_layout(d)
