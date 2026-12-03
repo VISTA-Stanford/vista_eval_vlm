@@ -15,6 +15,7 @@ probability most, each naming where in the scan it was seen (as died-2yr-ehr's p
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -26,6 +27,10 @@ OUTPUT = "output.json"
 #: Part of the key that decides whether a finished pass can be reused. Bump it whenever you change
 #: ``prompt`` below, or a pass run under the old wording is served again.
 PROMPT_TAG = "died-2yr-ct-v3-prob" if config.PROBABILITY else "died-2yr-ct-v2-yesno"
+if config.ASKCT:
+    PROMPT_TAG = f"died-2yr-ct-v4-prob-askct-{config.ASK_CT}"
+#: ask_ct arms: the file in the call folder's ct/ holding this case's key, read by the MCP server (never typed).
+ASK_KEY_FILE = "ask_key.txt"
 #: Probability mode: at most this many reasons are kept per answer (the prompt asks for 3 to 5).
 MAX_REASONS = 5
 #: The session's reasoning is not kept in its transcript (thinking blocks arrive empty), so it writes what it
@@ -34,6 +39,37 @@ FINDINGS = "findings.md"
 #: No Agent tool: a subagent would view the images again at full price. No network but Claude; nothing mounted
 #: but the program and this call's folder.
 TOOLS = ("Read", "Write", "Edit", "Glob", "Grep", "Bash")
+
+
+def ask_keys() -> dict[str, str]:
+    return json.loads(config.ASKCT_KEYS.read_text(encoding="utf-8"))
+
+
+def askct_parts(sidecar_image: str | None = None):
+    """(MCP server, sidecar) for an ask_ct arm, from the engine's isolation.sidecar. ``sidecar_image`` is a digest
+    reference; by default the built SIDECAR_IMAGE_TAG's (the $0 checks pass a stand-in)."""
+    from isolation.image_pin import image_ref
+    from isolation.sidecar import McpServer, SidecarSpec
+
+    from isolation.program_runner import CALL_CONTAINER_PATH
+
+    server = McpServer(name="askct", command=("/usr/bin/python3", "/opt/askct-mcp/mcp_askct.py"),
+                       env=(("ASKCT_URL", "http://askct:8080"),
+                            ("ASKCT_KEY_FILE", f"{CALL_CONTAINER_PATH}/ct/{ASK_KEY_FILE}"),
+                            ("ASKCT_MAX_CALLS", str(config.ASKCT_MAX_CALLS))))
+    sidecar = SidecarSpec(
+        name="askct", image=sidecar_image or image_ref(config.SIDECAR_IMAGE_TAG),
+        command=("run", "--run", "/model", "--features", "/features", "--bands", "/bands/bands.json",
+                 "--log", "/log/requests.jsonl"),
+        ro_mounts=((config.ASKCT_MODEL_DIR, "/model"), (config.ASKCT_FEATURES, "/features"),
+                   (config.ASKCT_BANDS, "/bands"), (config.ASKCT_HF_HOME, "/hf")),
+        rw_mounts=((config.ASKCT_LOG_DIR, "/log"),),
+        gpus=config.ASKCT_GPUS, user=f"{os.getuid()}:{os.getgid()}", shm_size="2g",
+        health_cmd=("python", "-m", "contrastive_3d.vlm.serve", "health"),
+        # Qwen3-8B from a local cache plus the connector and LoRA: about 1-3 minutes on the A100 box.
+        ready_timeout_seconds=900,
+    )
+    return server, sidecar
 
 
 def yes_no(value) -> bool | None:
@@ -68,11 +104,16 @@ def program_spec(forbidden):
     def calls_for(inputs):
         return [Call(row["id"], {"id": row["id"]}) for row in rows_for(inputs)]  # never the label
 
+    keys = ask_keys() if config.ASKCT else {}
+
     def stage(call, folder, pass_id):
         dest = Path(folder) / "ct"
         dest.mkdir(parents=True, exist_ok=True)
-        for name in ("ct.npz", "meta.json"):
-            shutil.copy2(patient_dir(call.payload["id"]) / name, dest / name)
+        if config.ASK_CT != "only":  # the "only" arm sees no image at all
+            for name in ("ct.npz", "meta.json"):
+                shutil.copy2(patient_dir(call.payload["id"]) / name, dest / name)
+        if config.ASKCT:
+            (dest / ASK_KEY_FILE).write_text(keys[call.payload["id"]] + "\n", encoding="utf-8")
 
     def prompt(call, stage_name, paths, pass_id):
         # The per-call wrapper: not optimized. Container paths only. It names the two questions because the answer
@@ -93,10 +134,17 @@ def program_spec(forbidden):
                 f'one line: {{{keys}, "reason": "<one line: the findings you relied on>", "pass_id": "{pass_id}"}}. '
                 f"Each answer must be exactly yes or no: no probabilities, no hedging; an answer that is not one of the "
                 f"two words is scored as wrong.")
+        if config.ASK_CT == "only":
+            where = (f"Follow the instructions in {paths.program}/{ENTRY}. You are not shown the patient's CT; you can "
+                     f"ask a CT model about it with the ask_ct tool (its description says how). ")
+        else:
+            where = (f"Follow the instructions in {paths.program}/{ENTRY}; its tools are in {paths.program}/tools/ (run "
+                     f"Python with python3 -B). The patient's CT is the folder {paths.call}/ct/ (ct.npz and meta.json). "
+                     + ("You can also ask a CT model about it with the ask_ct tool (its description says how). "
+                        if config.ASKCT else ""))
         return (
-            f"Follow the instructions in {paths.program}/{ENTRY}; its tools are in {paths.program}/tools/ (run "
-            f"Python with python3 -B). The patient's CT is the folder {paths.call}/ct/ (ct.npz and meta.json). "
-            f"The questions: did this patient die, of any cause, within 1 year of their cancer diagnosis? And within "
+            where
+            + f"The questions: did this patient die, of any cause, within 1 year of their cancer diagnosis? And within "
             f"2 years? {ask} "
             f"Scratch files, including images you render, go in /tmp. Before answering, write {paths.call}/{FINDINGS}: "
             f"a short note of what you looked at and what you found that bears on the answer. Use no names, dates "
@@ -158,10 +206,15 @@ def program_runner(layout, *, image: str, pin: str, forbidden):
     from isolation.session_scope import SessionScope
 
     profile, credential = config.ROUTE.session_auth()
+    extra = {}
+    if config.ASKCT:
+        server, sidecar = askct_parts()
+        extra = {"mcp_servers": (server,), "sidecars": (sidecar,)}
     template = ss.SessionDescription(
         # A placeholder grant: the runner builds each call's real one. denied may not be empty.
         scope=SessionScope(program=layout.versions, denied=forbidden),
-        posture="deny-by-default", tools=TOOLS, allowed_tools=TOOLS,
+        posture="deny-by-default", tools=TOOLS, allowed_tools=TOOLS + ((config.ASKCT_TOOL,) if config.ASKCT else ()),
+        **extra,
         model=config.PROGRAM_MODEL, image=image,
         profile=profile, credential=credential,
         transcript_dir=layout.transcripts / "program", expected_fingerprint=pin,

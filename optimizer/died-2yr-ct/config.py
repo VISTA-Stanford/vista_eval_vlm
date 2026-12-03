@@ -18,12 +18,18 @@ HERE = Path(__file__).resolve().parent
 # Where the engine is. The engine checks that it runs from a git checkout that contains ENGINE_PIN.
 # --------------------------------------------------------------------------------------------------
 #: A checkout of agentic-label-opt main at ENGINE_PIN (shared with died-2yr-ehr).
-ENGINE_ROOT = Path(os.environ.get("AGENTIC_LABEL_OPT") or Path.home() / "code" / "agentic-label-opt" / ".claude" / "worktrees" / "mortality-engine").resolve()
+_ENGINE_WT = "askct-engine" if os.environ.get("ASK_CT") else "mortality-engine"  # the ask_ct arms' engine: ASKCT_ENGINE_PIN
+ENGINE_ROOT = Path(os.environ.get("AGENTIC_LABEL_OPT") or Path.home() / "code" / "agentic-label-opt" / ".claude" / "worktrees" / _ENGINE_WT).resolve()
 if not (ENGINE_ROOT / "engine" / "driver.py").is_file():
     raise SystemExit(f"no engine at {ENGINE_ROOT}: set AGENTIC_LABEL_OPT to your agentic-label-opt checkout")
 #: The full 40-character engine commit this task was built and tested against
 #: (``git -C $AGENTIC_LABEL_OPT rev-parse HEAD``). Bump it on purpose, after re-running the dry run.
 ENGINE_PIN = "bb216c2489ff63bebd8ad3f1acdcb9f969bb0e2f"  # DECIDE (feat/vertex-login-plus-seat-pause, as died-2yr-ehr: main's Vertex optimizer-login route, after-run audit and background-traffic-off merged with fix/seat-limit-pause's seat-limit pause, search-answer fixes and the before-pass hook the probability stop rules use, 2026-11-10)
+#: The ask_ct arms (ASK_CT set) run on the engine that adds per-run MCP servers and sidecars: feat/run-mcp-sidecar,
+#: branched off ENGINE_PIN above (2026-12-03). Every other run keeps ENGINE_PIN.
+ASKCT_ENGINE_PIN = "4122bab16167e64548fb9c9a057bd63c6f6f783b"  # DECIDE
+if os.environ.get("ASK_CT"):
+    ENGINE_PIN = ASKCT_ENGINE_PIN
 if str(ENGINE_ROOT) not in sys.path:
     sys.path.insert(0, str(ENGINE_ROOT))
 
@@ -57,14 +63,33 @@ ID_MAP_DIR = Path("/mnt/su-vista-uscentral1/chaudhari_lab/phil/died-2yr-ct-v1_7-
 PROGRAM_MODE = os.environ.get("PROGRAM_MODE", "agentic")  # DECIDE: Phil 2026-10-20
 AGENTIC = PROGRAM_MODE == "agentic"
 
+#: The ask_ct arms (spec planning/vista_eval_vlm/2026-12-03-ask-ct-died-2yr-ct.md): each reader may ask the
+#: MerlinOnc+Qwen CT QA model about its own CT through one MCP tool. "" (off, the default: every earlier run,
+#: byte-identical), "viewer" (ask_ct plus the slice viewer and the CT volume) or "only" (ask_ct, no CT volume, no
+#: viewer). Probability mode only; the viewer-only climb is the stored notes climb prob-r2 (Phil 2026-12-03, R2).
+ASK_CT = os.environ.get("ASK_CT", "")  # DECIDE
+if ASK_CT not in ("", "viewer", "only"):
+    raise SystemExit(f"ASK_CT must be empty, viewer or only, not {ASK_CT!r}")
+ASKCT = bool(ASK_CT)
+if ASKCT and not (AGENTIC and PROBABILITY):
+    raise SystemExit("the ask_ct arms are probability-mode agentic runs: set ANSWER=probability")
+
 #: The labeling program the optimizer starts from (program-v0), and the files it may edit.
 #: The seed is the single-CT VLM question only, plus a slice viewer in tools/ (Phil 2026-10-20). Probability: the
 #: probability-era seed (74c5507^) with the 1-year horizon added, same viewer (Phil 2026-11-10).
 SEED_PROGRAM_DIR = HERE / (("program_agentic_probability" if PROBABILITY else "program_agentic") if AGENTIC else "program")
 EDITABLE_FILES = ("instructions.md", "tools") if AGENTIC else ("label.py",)  # DECIDE: what the optimizer may change
 CONTRACT_FILES: tuple[str, ...] = ()  # files shipped with the program that it must never change
+if ASKCT:
+    #: The probability seed plus one paragraph on ask_ct; "only" has no viewer, so nothing in tools/ to edit. The band
+    #: table is information for the reader that the optimizer may not change (ask_ct is fixed, Phil 2026-12-03 R2).
+    SEED_PROGRAM_DIR = HERE / f"program_agentic_askct_{ASK_CT}"
+    EDITABLE_FILES = ("instructions.md", "tools") if ASK_CT == "viewer" else ("instructions.md",)
+    CONTRACT_FILES = ("ask_ct_bands.md",)
 #: The optimizer's task brief (prompts: docs/guide/prompts.md).
 TASK_BRIEF = HERE / "context" / (("task_agentic_probability.md" if PROBABILITY else "task_agentic.md") if AGENTIC else "task.md")
+#: Appended to the brief in an ask_ct arm: what the tool is, that it is fixed, and how to read its calls.
+ASKCT_BRIEF = HERE / "context" / f"askct_{ASK_CT}.md" if ASKCT else None
 #: The optimizer's standing instructions (its system prompt), one per answer type.
 OPTIMIZER_INSTRUCTIONS = HERE / "prompts" / ("optimizer_instructions_probability.md" if PROBABILITY else "optimizer_instructions.md")
 
@@ -99,7 +124,7 @@ STOP_AFTER_ROUNDS_WITHOUT_BEST = int(os.environ.get("STOP_AFTER_ROUNDS_WITHOUT_B
 #: counts every patient session this run id paid for (the receipts) plus OPTIMIZER_SESSION_BUDGET_USD for each round
 #: started (an upper bound for the optimizer). A round = its TRAIN and VAL passes' patient sessions. Probability:
 #: stop past $200 a run or after a round over $50 (Phil 2026-11-10, spec).
-RUN_BUDGET_USD = float(os.environ.get("RUN_BUDGET_USD", "200" if PROBABILITY else "0"))  # DECIDE
+RUN_BUDGET_USD = float(os.environ.get("RUN_BUDGET_USD", "250" if ASKCT else "200" if PROBABILITY else "0"))  # DECIDE (ask_ct arms: $250 each, Phil 2026-12-03 R2)
 ROUND_BUDGET_USD = float(os.environ.get("ROUND_BUDGET_USD", "50" if PROBABILITY else "0"))  # DECIDE
 OPTIMIZER_SESSION_BUDGET_USD = float(os.environ.get("OPTIMIZER_SESSION_BUDGET_USD", "3.0"))  # DECIDE
 #: Claude Code --effort: at the default a Sonnet optimizer quit in 4-6 turns on recurrence (10-19).
@@ -139,7 +164,7 @@ if os.environ.get("TASK_SCHEDULE"):  # the same, as JSON, for one run: handy for
 #: Its own folder for the yes/no version: the old folder (alo-tasks/<task>) holds the probability-era runs and its
 #: program-v0 is the probability seed, so reusing it would start a new run from the wrong instructions (2026-10-28).
 #: Probability runs get their own folder too (died-2yr-ct-prob): the old folder's program-v0 is the one-horizon seed.
-_DEFAULT_WORKDIR = f"{TASK_NAME}-prob" if PROBABILITY else f"{TASK_NAME}-yesno"
+_DEFAULT_WORKDIR = f"{TASK_NAME}-askct-{ASK_CT}" if ASKCT else f"{TASK_NAME}-prob" if PROBABILITY else f"{TASK_NAME}-yesno"
 WORKDIR = Path(os.environ.get("TASK_WORKDIR", Path.home() / ".cache" / "alo-tasks" / _DEFAULT_WORKDIR)).resolve()
 
 # --------------------------------------------------------------------------------------------------
@@ -172,3 +197,32 @@ ROUTE = Route(route_name("anthropic"), vertex_project="som-nero-plevriti-deidbdf
               token_env_name=TOKEN_ENV_NAME, vertex_credential=OPTIMIZER_LOGIN)  # DECIDE
 #: Patient data: turns on the engine's patient-data guards (fail-closed run store, Vertex only).
 PATIENT_DATA = False  # DECIDE: de-identified, approved for the subscription route (Phil 2026-10-17, 10-20)
+
+# --------------------------------------------------------------------------------------------------
+# ask_ct (ASK_CT set): the model sidecar and the readers' MCP server. Spec 2026-12-03 (Decided list).
+# --------------------------------------------------------------------------------------------------
+#: The readers' tool, as Claude Code names an MCP tool: mcp__<server>__<tool>.
+ASKCT_TOOL = "mcp__askct__ask_ct"
+ASKCT_MAX_CALLS = 40  # DECIDE: up to 40 ask_ct calls per session (Phil 2026-12-03 R2)
+#: Readers run on the optimizer's image plus the MCP server (docker/reader-askct.Dockerfile), so the optimizer's
+#: setup is the notes climb's, unchanged.
+READER_IMAGE_TAG = f"alo-{TASK_NAME}-reader-askct:{CLAUDE_CODE_VERSION}"
+#: The sidecar: contrastive-3d-onc docker/askct-sidecar.Dockerfile (feat/ask-ct), built from that checkout.
+SIDECAR_IMAGE_TAG = "alo-askct-sidecar:1.0.0"
+CONTRASTIVE_ROOT = Path(os.environ.get("CONTRASTIVE_3D_ONC", Path.home() / "code" / "contrastive-3d-onc" / ".claude" / "worktrees" / "ask-ct"))
+_QA = Path("/mnt/su-vista-uscentral1/chaudhari_lab/merlin/results/merlinonc_qwen_qa")
+#: The 100K-pass model (connector.pt + lora/), the task CTs' own region features (keyed by image occurrence id,
+#: contrastive_3d/vlm/extract_regions.py --scans <private>/askct_scans.parquet) and the band table (bands.py).
+ASKCT_MODEL_DIR = Path(os.environ.get("ASKCT_MODEL_DIR", _QA / "runs" / "stage2"))
+ASKCT_FEATURES = Path(os.environ.get("ASKCT_FEATURES", _QA / "regions_died2yr"))
+ASKCT_BANDS = Path(os.environ.get("ASKCT_BANDS", _QA / "askct_bands"))
+#: The Hugging Face cache holding Qwen/Qwen3-8B on the GPU box (the sidecar runs offline).
+ASKCT_HF_HOME = Path(os.environ.get("ASKCT_HF_HOME", Path.home() / ".cache" / "huggingface"))
+ASKCT_GPUS = os.environ.get("ASKCT_GPUS", "all")
+#: task id -> key (the CT's image occurrence id, Phil 2026-12-03 R4), written by scripts/build_data.py askct into the
+#: private folder, which readers never see; each call folder gets its own key only.
+ASKCT_KEYS = ID_MAP_DIR / "askct_keys.json"
+#: Stop and come back (spec): after a VAL pass whose readers averaged fewer calls a session than this.
+ASKCT_MIN_MEAN_CALLS = 0.5
+#: The sidecar's counts-only request log (time, kind, finding name, ok, ms; never a key or text), on the mount.
+ASKCT_LOG_DIR = Path(os.environ.get("ASKCT_LOG_DIR", _QA / "askct_logs" / WORKDIR.name))

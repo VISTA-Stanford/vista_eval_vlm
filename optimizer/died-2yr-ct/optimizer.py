@@ -264,4 +264,7 @@ def stage_files(layout: Layout) -> None:
     shutil.copy2(HERE / "worker.py", layout.worker_dir / "worker.py")
     layout.inputs.mkdir(parents=True, exist_ok=True)
     shutil.copy2(config.TASK_BRIEF, layout.inputs / op.TASK_BRIEF_NAME)
+    if config.ASKCT:  # the arm's paragraph after the shared brief, so the brief itself stays the notes climb's
+        with (layout.inputs / op.TASK_BRIEF_NAME).open("a", encoding="utf-8") as f:
+            f.write(config.ASKCT_BRIEF.read_text(encoding="utf-8"))
 

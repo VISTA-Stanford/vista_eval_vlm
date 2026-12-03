@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from config import AGENTIC, EDITABLE_FILES, ITERATIONS, OPTIMIZER_INSTRUCTIONS, PROBABILITY, SEARCH_PROXY, SEARCH_REQUESTS_PER_ROUND, TASK_BRIEF  # run.py sets ITERATIONS
+from config import ASK_CT, AGENTIC, EDITABLE_FILES, ITERATIONS, OPTIMIZER_INSTRUCTIONS, PROBABILITY, SEARCH_PROXY, SEARCH_REQUESTS_PER_ROUND, TASK_BRIEF  # run.py sets ITERATIONS
 
 HERE = Path(__file__).resolve().parent
 INSTRUCTIONS = OPTIMIZER_INSTRUCTIONS  # optimizer_instructions_probability.md with ANSWER=probability
@@ -60,6 +60,13 @@ def build_prompt(iter_n: int, paths) -> str:
                  "climb on these same VAL patients, not from the seed. Read your notebook and the earlier change notes "
                  "(notes folder) first: they say what was tried and what each version scored. Then improve on this "
                  "version.")
+    elif AGENTIC and PROBABILITY and ASK_CT:
+        has = "the ask_ct tool and a slice viewer" if ASK_CT == "viewer" else "the ask_ct tool and no images"
+        first = (f"This is the first iteration. The program is the seed: the plain question with {has}, so its score "
+                 "is what a clinician-style prompt gets with no method. Read the task brief (its last section is about "
+                 "ask_ct), read the mistakes and what those sessions asked ask_ct and were told, and write a real "
+                 "first version of instructions.md: which questions to ask and how the answers went with death in "
+                 "these patients (see \"Interpretation, not tools\" in your standing instructions).")
     elif AGENTIC and PROBABILITY:
         first = ("This is the first iteration. The program is the seed: the plain question and a slice viewer, so its "
                  "score is what a clinician-style prompt gets with no method. Read the task brief, read the mistakes, "
@@ -81,10 +88,11 @@ def build_prompt(iter_n: int, paths) -> str:
          "- Read a session's findings note first: `<files>/<id>-trace-findings.md`. Then its session turn by turn\n"
          "  (each command and the start of its output):\n"
          "  `python3 -c \"import json,sys; [print(b['type'], str(b.get('input') or b.get('content') or b.get('text'))[:400].replace(chr(10), ' ')) for l in open(sys.argv[1]) for e in [json.loads(l)] if e.get('type') in ('assistant','user') and isinstance(e['message']['content'], list) for b in e['message']['content'] if b.get('type') != 'thinking']\" <files>/<id>-trace-events.jsonl`\n"
+         + ("" if ASK_CT == "only" else
          "- Give a tool the folder a session sees: `mkdir -p /tmp/ct/<id> && cp <files>/<id>-ct.npz /tmp/ct/<id>/ct.npz\n"
          "  && cp <files>/<id>-meta.json /tmp/ct/<id>/meta.json`, then\n"
          "  `python3 -B {program}/tools/view_ct.py /tmp/ct/<id> --plane axial --count 16 --window lung --out /tmp/v.png`\n"
-         "  and open `/tmp/v.png` with Read. Each image costs tokens: look at a handful of patients, not all.\n"
+         "  and open `/tmp/v.png` with Read. Each image costs tokens: look at a handful of patients, not all.\n")
          + ("- Every TRAIN patient of the pass is in the mistakes file with its gold and the probability it was given at\n"
             "  each horizon, and its stated reasons. A mistake is a probability on the wrong side of that horizon's\n"
             "  death rate (`wrong_at` says which). AUROC rewards ranking every patient who died above every one who\n"

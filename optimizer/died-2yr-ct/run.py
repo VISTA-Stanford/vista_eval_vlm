@@ -179,6 +179,14 @@ def stop_rule(summary_path: Path, archive: Path | None = None, run_id: str | Non
                                f"${config.ROUND_BUDGET_USD:.0f} a round limit: stop and ask", reason="round_over_budget")
             started = max([*spend, *[r.get("iter") or 0 for r in rows]], default=0)
             total = sum(spend.values()) + started * config.OPTIMIZER_SESSION_BUDGET_USD
+            if config.ASKCT:  # spec: stop and come back if readers make almost no ask_ct calls
+                import askct_counts
+
+                last = askct_counts.latest_val(archive, run_id)
+                if last and last["sessions"] and last["mean_calls"] < config.ASKCT_MIN_MEAN_CALLS:
+                    raise LoopStop(f"readers averaged {last['mean_calls']} ask_ct calls a session in the last VAL pass "
+                                   f"({last['used']['ask_ct']} of {last['sessions']} sessions called it), under "
+                                   f"{config.ASKCT_MIN_MEAN_CALLS}: stop and come back", reason="askct_unused")
             if config.RUN_BUDGET_USD and total > config.RUN_BUDGET_USD:
                 raise LoopStop(f"this run has spent about ${total:.2f} (patient sessions plus each round's optimizer "
                                f"budget), over the ${config.RUN_BUDGET_USD:.0f} limit: stop and ask",
@@ -379,6 +387,17 @@ def cmd_build_images(args) -> int:
         subprocess.run(["docker", "build", *extra, "-t", tag, "-f", str(HERE / "docker" / dockerfile), str(HERE / "docker")],
                        check=True)
         print(f"  {image_ref(tag)}")
+    if config.ASKCT:  # the readers' image on top of the optimizer's, and the model sidecar from contrastive-3d-onc
+        base = image_ref(config.OPTIMIZER_IMAGE_TAG)
+        print(f"building {config.READER_IMAGE_TAG} ...", flush=True)
+        subprocess.run(["docker", "build", "--build-arg", f"BASE={base}", "-t", config.READER_IMAGE_TAG,
+                        "-f", str(HERE / "docker" / "reader-askct.Dockerfile"), str(HERE / "docker")], check=True)
+        print(f"  {image_ref(config.READER_IMAGE_TAG)}")
+        root = config.CONTRASTIVE_ROOT
+        print(f"building {config.SIDECAR_IMAGE_TAG} from {root} ...", flush=True)
+        subprocess.run(["docker", "build", "-t", config.SIDECAR_IMAGE_TAG, "-f", str(root / "docker" / "askct-sidecar.Dockerfile"),
+                        str(root)], check=True)
+        print(f"  {image_ref(config.SIDECAR_IMAGE_TAG)}")
     return 0
 
 
@@ -388,6 +407,8 @@ def images() -> tuple[str, str]:
     from isolation.image_pin import image_ref
 
     optimizer = image_ref(config.OPTIMIZER_IMAGE_TAG)
+    if config.ASKCT:  # readers: the optimizer's image plus the ask_ct MCP server
+        return optimizer, image_ref(config.READER_IMAGE_TAG)
     return optimizer, optimizer if config.AGENTIC else image_ref(config.WORKER_IMAGE_TAG)
 
 

@@ -19,12 +19,24 @@
 # /mnt/su-vista-uscentral1/chaudhari_lab/phil/died-2yr-ct-v1_7-runs/<host>/<run id>/ after every stop.
 set -euo pipefail
 
-BRANCH=feat/died-2yr-ct-agentic
+# ASK_CT=viewer|only runs an ask_ct arm (spec planning/vista_eval_vlm/2026-12-03-ask-ct-died-2yr-ct.md): its own branch,
+# checkouts, engine pin (config.ASKCT_ENGINE_PIN), run id askct-<arm> and work folder; Vertex only (Phil 2026-12-03 R4).
+# scripts/run_askct_on_gpu.sh drives both arms; it calls this.
+export ASK_CT=${ASK_CT:-}
+if [ -n "$ASK_CT" ]; then
+    BRANCH=${TASK_BRANCH:-feat/ask-ct-died-2yr-ct}
+    TASK_WT=${TASK_WT:-$HOME/code/vista_eval_vlm-ask-ct-run}
+    ENGINE_WT=${ENGINE_WT:-$HOME/code/agentic-label-opt/.claude/worktrees/askct-engine}
+    export ANSWER=probability ALO_ROUTE=vertex
+    RUN_ID=${RUN_ID:-askct-$ASK_CT}
+    export TASK_WORKDIR=${TASK_WORKDIR:-$HOME/.cache/alo-tasks/died-2yr-ct-askct-$ASK_CT}
+fi
+BRANCH=${BRANCH:-feat/died-2yr-ct-agentic}
 VLM=${VLM_REPO:-$HOME/code/vista_eval_vlm}
-TASK_WT=$HOME/code/vista_eval_vlm-died2yr-ct
+TASK_WT=${TASK_WT:-$HOME/code/vista_eval_vlm-died2yr-ct}
 TASK_DIR=$TASK_WT/optimizer/died-2yr-ct
 ENGINE=$HOME/code/agentic-label-opt
-ENGINE_WT=$ENGINE/.claude/worktrees/mortality-engine
+ENGINE_WT=${ENGINE_WT:-$ENGINE/.claude/worktrees/mortality-engine}
 DATA=/mnt/su-vista-uscentral1/chaudhari_lab/phil/died-2yr-ct-v1_7
 export ANSWER=${ANSWER:-yesno}
 if [ "$ANSWER" = probability ]; then
@@ -96,6 +108,7 @@ else
     git -C "$VLM" worktree add -q --detach "$TASK_WT" "origin/$BRANCH"
 fi
 PIN=$(sed -n 's/^ENGINE_PIN = "\([0-9a-f]\{40\}\)".*/\1/p' "$TASK_DIR/config.py")
+[ -n "$ASK_CT" ] && PIN=$(sed -n 's/^ASKCT_ENGINE_PIN = "\([0-9a-f]\{40\}\)".*/\1/p' "$TASK_DIR/config.py")
 # A probability launch on a checkout without the answer setting would quietly run the yes/no task.
 if [ "$ANSWER" != yesno ]; then grep -q '^ANSWER = os.environ.get("ANSWER"' "$TASK_DIR/config.py" \
     || fail "ANSWER=$ANSWER but origin/$BRANCH has no answer setting in config.py"; fi
@@ -138,5 +151,5 @@ fi
 if [ -n "${SETUP_ONLY:-}" ]; then echo "SETUP PASS (SETUP_ONLY: run not started)"; exit 0; fi
 mkdir -p "$TASK_WORKDIR"
 cp "$TASK_DIR/scripts/run_on_vm.sh" "$TASK_WORKDIR/run_on_vm.sh"
-setsid nohup env RUN_ID="$RUN_ID" ITERATIONS="$ITERATIONS" MAX_RESUMES="$MAX_RESUMES" START="${START:-}" bash "$TASK_WORKDIR/run_on_vm.sh" --loop > "$LOG" 2>&1 < /dev/null &
+setsid nohup env RUN_ID="$RUN_ID" ITERATIONS="$ITERATIONS" MAX_RESUMES="$MAX_RESUMES" START="${START:-}" ASK_CT="$ASK_CT" TASK_WT="$TASK_WT" ENGINE_WT="$ENGINE_WT" bash "$TASK_WORKDIR/run_on_vm.sh" --loop > "$LOG" 2>&1 < /dev/null &
 echo "SETUP PASS: run $RUN_ID started detached ($PROGRAM_MAX_CONCURRENT at a time); log $LOG; results to $RESULTS"

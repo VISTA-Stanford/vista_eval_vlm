@@ -1,0 +1,287 @@
+{
+ "source": "contrastive-3d-onc contrastive_3d/vlm/templates.json via ask.finding_menu (feat/ask-ct); val_auroc from scores/val_per_finding.csv (100K pass, 5,569 VAL CTs)",
+ "findings": [
+  {
+   "finding": "per_ct_distant_met",
+   "question": "Does this CT show distant metastasis?",
+   "held_out": false,
+   "val_auroc": 0.873
+  },
+  {
+   "finding": "per_ct_lesion_adrenal",
+   "question": "Does this CT show any finding not called benign in the adrenal glands?",
+   "held_out": true,
+   "val_auroc": 0.68
+  },
+  {
+   "finding": "per_ct_lesion_bone",
+   "question": "Does this CT show any finding not called benign in the bone?",
+   "held_out": false,
+   "val_auroc": 0.822
+  },
+  {
+   "finding": "per_ct_lesion_breast",
+   "question": "Does this CT show any finding not called benign in the breast?",
+   "held_out": false,
+   "val_auroc": 0.56
+  },
+  {
+   "finding": "per_ct_lesion_esophagus",
+   "question": "Does this CT show any finding not called benign in the esophagus?",
+   "held_out": false,
+   "val_auroc": 0.892
+  },
+  {
+   "finding": "per_ct_lesion_heart",
+   "question": "Does this CT show any finding not called benign in the heart?",
+   "held_out": false,
+   "val_auroc": 0.812
+  },
+  {
+   "finding": "per_ct_lesion_kidney",
+   "question": "Does this CT show any finding not called benign in the kidneys?",
+   "held_out": false,
+   "val_auroc": 0.716
+  },
+  {
+   "finding": "per_ct_lesion_liver",
+   "question": "Does this CT show any finding not called benign in the liver?",
+   "held_out": false,
+   "val_auroc": 0.695
+  },
+  {
+   "finding": "per_ct_lesion_lungs",
+   "question": "Does this CT show any finding not called benign in the lungs?",
+   "held_out": false,
+   "val_auroc": 0.769
+  },
+  {
+   "finding": "per_ct_lesion_lymph_nodes",
+   "question": "Does this CT show any finding not called benign in the lymph nodes?",
+   "held_out": false,
+   "val_auroc": 0.833
+  },
+  {
+   "finding": "per_ct_lesion_mediastinum",
+   "question": "Does this CT show any finding not called benign in the mediastinum?",
+   "held_out": false,
+   "val_auroc": 0.76
+  },
+  {
+   "finding": "per_ct_lesion_pancreas",
+   "question": "Does this CT show any finding not called benign in the pancreas?",
+   "held_out": true,
+   "val_auroc": 0.607
+  },
+  {
+   "finding": "per_ct_lesion_peritoneum",
+   "question": "Does this CT show any finding not called benign in the peritoneum?",
+   "held_out": true,
+   "val_auroc": 0.857
+  },
+  {
+   "finding": "per_ct_lesion_pleura",
+   "question": "Does this CT show any finding not called benign in the pleura?",
+   "held_out": false,
+   "val_auroc": 0.878
+  },
+  {
+   "finding": "per_ct_lesion_soft_tissue",
+   "question": "Does this CT show any finding not called benign in the soft tissue?",
+   "held_out": false,
+   "val_auroc": 0.692
+  },
+  {
+   "finding": "per_ct_lesion_spleen",
+   "question": "Does this CT show any finding not called benign in the spleen?",
+   "held_out": true,
+   "val_auroc": 0.723
+  },
+  {
+   "finding": "per_ct_lesion_thyroid",
+   "question": "Does this CT show any finding not called benign in the thyroid?",
+   "held_out": false,
+   "val_auroc": 0.557
+  },
+  {
+   "finding": "per_ct_lung_lobe_lll",
+   "question": "Does this CT show a lung lesion read as malignant in the left lower lobe?",
+   "held_out": true,
+   "val_auroc": 0.749
+  },
+  {
+   "finding": "per_ct_lung_lobe_lul",
+   "question": "Does this CT show a lung lesion read as malignant in the left upper lobe?",
+   "held_out": true,
+   "val_auroc": 0.756
+  },
+  {
+   "finding": "per_ct_lung_lobe_rll",
+   "question": "Does this CT show a lung lesion read as malignant in the right lower lobe?",
+   "held_out": true,
+   "val_auroc": 0.746
+  },
+  {
+   "finding": "per_ct_lung_lobe_rml",
+   "question": "Does this CT show a lung lesion read as malignant in the right middle lobe?",
+   "held_out": true,
+   "val_auroc": 0.756
+  },
+  {
+   "finding": "per_ct_lung_lobe_rul",
+   "question": "Does this CT show a lung lesion read as malignant in the right upper lobe?",
+   "held_out": true,
+   "val_auroc": 0.818
+  },
+  {
+   "finding": "per_ct_malignant_adrenal",
+   "question": "Does this CT show a lesion read as malignant in the adrenal glands?",
+   "held_out": true,
+   "val_auroc": 0.796
+  },
+  {
+   "finding": "per_ct_malignant_bone",
+   "question": "Does this CT show a lesion read as malignant in the bone?",
+   "held_out": false,
+   "val_auroc": 0.861
+  },
+  {
+   "finding": "per_ct_malignant_kidney",
+   "question": "Does this CT show a lesion read as malignant in the kidneys?",
+   "held_out": false,
+   "val_auroc": 0.81
+  },
+  {
+   "finding": "per_ct_malignant_liver",
+   "question": "Does this CT show a lesion read as malignant in the liver?",
+   "held_out": false,
+   "val_auroc": 0.869
+  },
+  {
+   "finding": "per_ct_malignant_lungs",
+   "question": "Does this CT show a lesion read as malignant in the lungs?",
+   "held_out": false,
+   "val_auroc": 0.845
+  },
+  {
+   "finding": "per_ct_malignant_lymph_nodes",
+   "question": "Does this CT show a lesion read as malignant in the lymph nodes?",
+   "held_out": false,
+   "val_auroc": 0.873
+  },
+  {
+   "finding": "per_ct_malignant_mediastinum",
+   "question": "Does this CT show a lesion read as malignant in the mediastinum?",
+   "held_out": false,
+   "val_auroc": 0.767
+  },
+  {
+   "finding": "per_ct_malignant_peritoneum",
+   "question": "Does this CT show a lesion read as malignant in the peritoneum?",
+   "held_out": true,
+   "val_auroc": 0.893
+  },
+  {
+   "finding": "per_ct_malignant_pleura",
+   "question": "Does this CT show a lesion read as malignant in the pleura?",
+   "held_out": false,
+   "val_auroc": 0.904
+  },
+  {
+   "finding": "per_ct_malignant_soft_tissue",
+   "question": "Does this CT show a lesion read as malignant in the soft tissue?",
+   "held_out": false,
+   "val_auroc": 0.735
+  },
+  {
+   "finding": "per_ct_met_adrenal",
+   "question": "Does this CT show metastasis in the adrenal glands?",
+   "held_out": true,
+   "val_auroc": 0.773
+  },
+  {
+   "finding": "per_ct_met_bone",
+   "question": "Does this CT show metastasis in the bone?",
+   "held_out": false,
+   "val_auroc": 0.863
+  },
+  {
+   "finding": "per_ct_met_brain",
+   "question": "Does this CT show metastasis in the brain?",
+   "held_out": false,
+   "val_auroc": 0.694
+  },
+  {
+   "finding": "per_ct_met_liver",
+   "question": "Does this CT show metastasis in the liver?",
+   "held_out": false,
+   "val_auroc": 0.86
+  },
+  {
+   "finding": "per_ct_met_lungs",
+   "question": "Does this CT show lung metastasis (not the lung primary)?",
+   "held_out": false,
+   "val_auroc": 0.82
+  },
+  {
+   "finding": "per_ct_met_peritoneum",
+   "question": "Does this CT show metastasis in the peritoneum?",
+   "held_out": true,
+   "val_auroc": 0.891
+  },
+  {
+   "finding": "per_ct_met_pleura",
+   "question": "Does this CT show metastasis in the pleura?",
+   "held_out": false,
+   "val_auroc": 0.871
+  },
+  {
+   "finding": "per_ct_met_soft_tissue",
+   "question": "Does this CT show metastasis in the soft tissue?",
+   "held_out": false,
+   "val_auroc": 0.757
+  },
+  {
+   "finding": "per_ct_nodes_distant",
+   "question": "Does this CT show distant nodal metastasis?",
+   "held_out": false,
+   "val_auroc": 0.847
+  },
+  {
+   "finding": "per_ct_nodes_regional",
+   "question": "Does this CT show regional nodal disease?",
+   "held_out": false,
+   "val_auroc": 0.864
+  },
+  {
+   "finding": "per_ct_pneumonitis",
+   "question": "Does this chest CT show pneumonitis (non-infectious lung inflammation, e.g. radiation, drug or immunotherapy related)?",
+   "held_out": true,
+   "val_auroc": 0.673
+  },
+  {
+   "finding": "per_ct_primary_tumor_visible",
+   "question": "Is the primary tumour visible on this CT?",
+   "held_out": true,
+   "val_auroc": 0.773
+  },
+  {
+   "finding": "per_ct_region_abdomen_pelvis",
+   "question": "Does this CT show suspicious malignant disease in the abdomen or pelvis?",
+   "held_out": false,
+   "val_auroc": 0.82
+  },
+  {
+   "finding": "per_ct_region_musculoskeletal",
+   "question": "Does this CT show suspicious malignant disease in bone or soft tissue?",
+   "held_out": false,
+   "val_auroc": 0.849
+  },
+  {
+   "finding": "per_ct_region_thorax",
+   "question": "Does this CT show suspicious malignant disease in the chest?",
+   "held_out": false,
+   "val_auroc": 0.828
+  }
+ ]
+}

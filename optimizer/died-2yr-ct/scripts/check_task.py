@@ -48,12 +48,19 @@ def cmd_check() -> int:
     spec = agentic.program_spec(forbidden=())
     pid = sorted(ad.pools()["val"])[0]
 
-    # 1. staging copies the CT files and nothing else
+    # 1. staging copies the CT files and nothing else (ask_ct arms: plus the case key; "only": the key alone)
     with tempfile.TemporaryDirectory() as tmp:
         spec.stage(Call(pid, {"id": pid}), Path(tmp), "p0")
         names = {p.name for p in (Path(tmp) / "ct").iterdir()}
-        report("staging copies exactly ct.npz and meta.json", names == {"ct.npz", "meta.json"}
+        want = {"ct.npz", "meta.json"} if config.ASK_CT != "only" else set()
+        if config.ASKCT:
+            want.add(agentic.ASK_KEY_FILE)
+            key = (Path(tmp) / "ct" / agentic.ASK_KEY_FILE).read_text().strip() if agentic.ASK_KEY_FILE in names else ""
+            report("the staged key is this patient's own", key == agentic.ask_keys()[pid] and key.isdigit())
+        report(f"staging copies exactly {sorted(want)}", names == want
                and {p.name for p in Path(tmp).iterdir()} == {"ct"}, f"{len(names)} files")
+    if config.ASKCT:
+        check_askct(report)
 
     if config.PROBABILITY:
         check_probability(report, spec)
@@ -198,6 +205,45 @@ def check_probability(report, spec) -> None:
            f"{len(cases)} cases{why}")
     report("a failed answer scores 0.5 at both horizons",
            ad.prob({"died_within_1_year": 0.9, "error": "x"}, "died_within_1_year") == 0.5)
+
+
+def check_askct(report) -> None:
+    """The ask_ct arm's wiring, with no Docker and no model: the session template, the counter, the stop."""
+    import config
+    import askct_counts as ac
+
+    keys = json.loads(config.ASKCT_KEYS.read_text())
+    report("a key for every TRAIN-pool and VAL patient, all distinct", len(keys) == 400 + 811 and len(set(keys.values())) == len(keys),
+           f"{len(keys)} keys")
+    menu = json.loads((HERE / "docker" / "askct" / "findings.json").read_text())["findings"]
+    report("the tool lists 47 findings, 15 held out", len(menu) == 47 and sum(f["held_out"] for f in menu) == 15)
+    bands = (config.SEED_PROGRAM_DIR / "ask_ct_bands.md").read_text()
+    report("the seed carries the band table for all 47", all(f"| {f['finding']} |" in bands for f in menu))
+    from isolation.sidecar import mcp_problem
+
+    import agentic
+
+    server, sidecar = agentic.askct_parts(sidecar_image="alo-askct-sidecar:1.0.0@sha256:" + "0" * 64)
+    report("the MCP server is granted", mcp_problem([server], (*agentic.TOOLS, config.ASKCT_TOOL)) is None)
+    mounts = dict((c, str(h)) for h, c in sidecar.ro_mounts)
+    report("the sidecar mounts the model, features, bands and HF cache read-only, the log alone writable",
+           set(mounts) == {"/model", "/features", "/bands", "/hf"} and [c for _h, c in sidecar.rw_mounts] == ["/log"]
+           and not any(str(config.ID_MAP_DIR) in h for h in mounts.values()))
+    with tempfile.TemporaryDirectory() as tmp:
+        events = Path(tmp) / "iter-1-val-abc" / "transcripts" / "c1" / "attempt1" / "label" / "x" / "events.jsonl"
+        events.parent.mkdir(parents=True)
+        calls = [{"finding": "per_ct_met_liver"}, {"question": "Is there ascites?"}, {"question": "Which lobe?", "options": ["a", "b"]},
+                 {"question": "Where is the mass?"}, {"finding": "per_ct_met_bone"}]
+        lines = []
+        for i, a in enumerate(calls):
+            lines.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": f"t{i}", "name": config.ASKCT_TOOL, "input": a}]}})
+            lines.append({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{i}", "is_error": i == 4}]}})
+        lines.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "v", "name": "Bash", "input": {"command": "python3 -B tools/view_ct.py /workspace/call/ct --out /tmp/a.png"}}]}})
+        events.write_text("".join(json.dumps(x) + "\n" for x in lines))
+        got = ac.pass_counts(events.parents[5])
+        report("the counter sorts calls by kind and counts errors and viewer use",
+               got["calls_by_kind"] == {"finding": 2, "yes_no": 1, "choice": 1, "open": 1} and got["errors"] == 1
+               and got["used"] == {"ask_ct": 1, "viewer": 1, "images_read": 0} and got["mean_calls"] == 5, json.dumps(got))
 
 
 def check_run_rules(report) -> None:
