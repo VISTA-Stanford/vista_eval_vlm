@@ -58,12 +58,21 @@ PROBABILITY = ANSWER in ("probability", "survival")
 #: ({"id", "label"}), pools.json (the fixed TRAIN and VAL pools, the CT task's own) and the shared exporter's
 #: archive of every patient's record. scripts/build_data.py writes it.
 MOUNT_DATA_DIR = Path("/mnt/su-vista-uscentral1/chaudhari_lab/phil/died-2yr-ehr-v1_7")
+#: The agent-input ablation (planning/vista_eval_vlm/agent-input-ablation.md, Phil 2026-12-13): RECORD_ARM names a
+#: cut-down record (record_arms.ARMS: machine and lab output, plus clinical actions, plus observations) built by
+#: scripts/build_arms.py into its own data folder. Empty = the full record, unchanged.
+RECORD_ARM = os.environ.get("RECORD_ARM", "")
+if RECORD_ARM:
+    import record_arms
+
+    record_arms.layers(RECORD_ARM)  # raises on an unknown arm
 #: The working copy the task reads: the same splits and pools plus patients/<id>/ (one parquet per OMOP table,
 #: notes.txt, registry_<table>.parquet, meta.json), rebuilt on local disk from the mount archive because tens
 #: of thousands of small files are hours on the gcsfuse mount and seconds locally (scripts/run_on_vm.sh does it).
 #: The optimizer never sees this folder (optimizer.forbidden lists it). It sees TRAIN only through its
 #: mistakes, and VAL only as a score.
-DATA_DIR = Path(os.environ.get("TASK_DATA_DIR", Path.home() / "data" / "died-2yr-ehr-v1_7"))
+DATA_DIR = Path(os.environ.get("TASK_DATA_DIR", Path.home() / "data"
+                               / ("died-2yr-ehr-v1_7" + (f"-arm-{RECORD_ARM}" if RECORD_ARM else ""))))
 #: Tuomo's patient summary as an extra input beside the record (Phil 2026-10-29: test v1 + summary once on the
 #: 200-patient VAL pool against v1's 0.739; a full run only if it helps). One LLM summary per patient dated exactly
 #: at this task's cutoff (llm_labels.text_llm_summary, rich text), pulled by scripts/pull_summaries.py into
@@ -97,6 +106,8 @@ PROBES = os.environ.get("PROBES", "0") == "1"  # DECIDE
 if PROBES and not (ANSWER == "probability" and WITH_SUMMARY and not SUMMARY_ONLY):
     raise SystemExit("PROBES=1 is built for ANSWER=probability WITH_SUMMARY=1 (record + summary), not another arm")
 PROBES_DIR = DATA_DIR / "probes"
+if RECORD_ARM and (WITH_SUMMARY or PROBES):
+    raise SystemExit("RECORD_ARM is the record alone: no summary, no probes (the summary is written from the full record)")
 #: The CT task's data and id map (id -> person_id): this task reuses its ids, labels, splits and pools.
 CT_DATA_DIR = Path("/mnt/su-vista-uscentral1/chaudhari_lab/phil/died-2yr-ct-v1_7")
 ID_MAP_DIR = Path("/mnt/su-vista-uscentral1/chaudhari_lab/phil/died-2yr-ct-v1_7-private")
@@ -201,7 +212,8 @@ if os.environ.get("TASK_SCHEDULE"):  # the same, as JSON, for one run: handy for
 _DEFAULT_WORKDIR = ((f"{TASK_NAME}-surv" if SURVIVAL else f"{TASK_NAME}-prob")
                     + ("-summaryonly" if SUMMARY_ONLY else "-summary" if WITH_SUMMARY else "")
                     + ("-probes" if PROBES else "")
-                    if PROBABILITY else f"{TASK_NAME}-yesno")
+                    + (f"-arm-{RECORD_ARM}" if RECORD_ARM else "")
+                    if PROBABILITY else f"{TASK_NAME}-yesno" + (f"-arm-{RECORD_ARM}" if RECORD_ARM else ""))
 WORKDIR = Path(os.environ.get("TASK_WORKDIR", Path.home() / ".cache" / "alo-tasks" / _DEFAULT_WORKDIR)).resolve()
 
 # --------------------------------------------------------------------------------------------------

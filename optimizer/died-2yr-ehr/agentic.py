@@ -33,14 +33,18 @@ OUTPUT = "output.json"
 #: the session must be told what it can read and where to look). Fixed, like the wrapper: staged read-only beside
 #: the record for every call, so no optimized version can drop it. The optimizer's brief points at the same file.
 GUIDE = "record_guide.md"
-GUIDE_SRC = Path(__file__).resolve().parent / "context" / "patient_data_guide.md"
+#: A record arm (config.RECORD_ARM) gets its own guide: the same layout notes, trimmed to that arm's files, saying
+#: plainly what was removed (agent-input-ablation spec: semi-minimal instructions, no hints at predictors).
+GUIDE_SRC = Path(__file__).resolve().parent / "context" / (
+    f"patient_data_guide_{config.RECORD_ARM}.md" if config.RECORD_ARM else "patient_data_guide.md")
 #: Part of the key that decides whether a finished pass can be reused. Bump it whenever you change
 #: ``prompt`` below, or a pass run under the old wording is served again. The guide's hash is part of it, so an
 #: edit to the guide also stops old passes being served.
 PROMPT_TAG = (f"died-2yr-ehr-v3-guide-{hashlib.sha256(GUIDE_SRC.read_bytes()).hexdigest()[:10]}"
               + ("-summaryonly-bare-v1" if config.SUMMARY_ONLY else "-summary-v1" if config.WITH_SUMMARY else "")
               + ("-surv-v1" if config.SURVIVAL else "-prob-v1" if config.PROBABILITY else "")
-              + ("-probes-v1" if config.PROBES else ""))
+              + ("-probes-v1" if config.PROBES else "")
+              + (f"-arm-{config.RECORD_ARM}-v1" if config.RECORD_ARM else ""))
 #: Probability mode: at most this many reasons are kept per answer (the prompt asks for 3 to 5).
 MAX_REASONS = 5
 #: The patient summary's name in the session's record folder (config.WITH_SUMMARY only).
@@ -76,6 +80,10 @@ REGISTRY_TABLES = ("diagnoses", "treatments", "outcomes", "events", "misc_detail
 #: what keeps it, or anything else stray, out of a session even if it ever lands in a patient folder.
 RECORD_FILES = frozenset({f"{t}.parquet" for t in OMOP_TABLES} | {f"registry_{t}.parquet" for t in REGISTRY_TABLES}
                          | {"notes.txt", "meta.json"})
+if config.RECORD_ARM:  # an arm's folder may hold only that arm's files (scripts/build_arms.py scan checks the same)
+    import record_arms
+
+    RECORD_FILES = record_arms.files(config.RECORD_ARM)
 
 
 def record_files(src: Path) -> list[Path]:
@@ -90,6 +98,20 @@ def record_files(src: Path) -> list[Path]:
         raise RuntimeError(f"refusing to stage a record folder with {len(stray)} unexpected entries "
                            f"(first: {stray[0].name}); only the exporter's patient files may reach a session")
     return files
+
+
+def arm_folder(rec: str) -> str:
+    """The prompt's folder list for a record arm (config.RECORD_ARM): only that arm's files, and one plain line on
+    what this record leaves out, so the session does not hunt for notes or codes that are not there."""
+    import record_arms as ra
+
+    arm = config.RECORD_ARM
+    lines = [f"- {t}.parquet: {ra.table_words(arm, t)}." for t in ra.tables(arm)]
+    lines += [f"- {f}: {words}." for f, _label, _cut, words in ra.texts(arm)]
+    lines.append("- meta.json: the patient's opaque id and the cutoff date.")
+    return ("The folder (read-only) holds only part of the record:\n" + "\n".join(lines) + "\n"
+            f"A file with nothing for this patient is absent. This record has {ra.removed_words(arm)}: they were "
+            f"removed on purpose, so do not look for them.\n")
 
 
 def yes_no(value) -> bool | None:
@@ -284,6 +306,7 @@ def program_spec(forbidden):
         # The per-call wrapper: not optimized. Container paths only. The facts every version needs (the question,
         # the cutoff, the folder layout, the death rate) live here; the method lives in instructions.md.
         rec = f"{paths.call}/{RECORD}"
+        eg = "measurement.parquet" if config.RECORD_ARM else "notes.txt or measurement.parquet"
         if config.SUMMARY_ONLY:  # the bare eval-set summary prompt, answer changed to a probability/curve
             return bare_prompt(call, paths, pass_id)
         if config.SURVIVAL:
@@ -295,7 +318,7 @@ def program_spec(forbidden):
             answer_rules = (
                 f'one line: {{"survival_curve": [[<months after the record\'s last day>, <chance alive then, 0 to 1>], '
                 f'...], "reasons": [{{"fact": "<one fact from the record>", "file": "<the record file it is in, e.g. '
-                f'notes.txt or measurement.parquet>", "date": "<its date, YYYY-MM-DD>"}}, ...], "pass_id": "{pass_id}"}}. '
+                f'{eg}>", "date": "<its date, YYYY-MM-DD>"}}, ...], "pass_id": "{pass_id}"}}. '
                 f"The curve is points: months from 0 and strictly increasing, the chance never rising from one point "
                 f"to the next, every chance between 0 and 1, running to at least month {ASK_MONTHS}, as many points "
                 f"as you like up to {MAX_POINTS} (you may compute them with code). It is read as a step curve: between "
@@ -308,7 +331,7 @@ def program_spec(forbidden):
             ask = ("Give each as the chance, from 0 to 100, that it happened.")
             answer_rules = (
                 f'one line: {{{keys}, "reasons": [{{"fact": "<one fact from the record>", "file": "<the record file '
-                f'it is in, e.g. notes.txt or measurement.parquet>", "date": "<its date, YYYY-MM-DD>"}}, ...], '
+                f'it is in, e.g. {eg}>", "date": "<its date, YYYY-MM-DD>"}}, ...], '
                 f'"pass_id": "{pass_id}"}}. Each number is your probability in percent, 0 to 100; a number outside '
                 f"that range, or a word, counts as no answer. In \"reasons\" list the 3 to 5 facts from the record "
                 f"that moved your probabilities most, most important first, each with the file you read it in and "
@@ -331,6 +354,7 @@ def program_spec(forbidden):
             f"{question} The patient has a thoracic cancer. Their medical record is the folder "
             f"{rec}/ and it stops 7 days before their first cancer treatment: nothing dated after that day is in it. "
             f"{cohort}\n\n"
+            + (arm_folder(rec) if config.RECORD_ARM else
             f"The folder (read-only):\n"
             f"- notes.txt: every clinical note in date order, each starting with a header line that begins "
             f"'===== NOTE'. Search it with grep.\n"
@@ -341,12 +365,14 @@ def program_spec(forbidden):
             f"- meta.json: the patient's opaque id and the cutoff date.\n"
             + (f"- {SUMMARY}: a summary of this record written earlier by a language model from the same record, "
                f"cut at the same day. It can be wrong or leave things out; check what matters in the record.\n"
-               if config.WITH_SUMMARY else "") +
-            f"python3 has pandas, pyarrow and duckdb for the parquet files.\n\n"
-            f"Read {paths.call}/{GUIDE} before the record: it says what each file holds, where each kind of fact "
-            f"(stage, histology, biomarkers, treatment, imaging and reports, labs, smoking, visits) lives, how the "
-            f"codes read, and which sources mislead.\n\n"
-            f"Scratch files go in /tmp. Before answering, write {paths.call}/{FINDINGS}: "
+               if config.WITH_SUMMARY else ""))
+            + "python3 has pandas, pyarrow and duckdb for the parquet files.\n\n"
+            + (f"Read {paths.call}/{GUIDE} before the record: it says what each file holds, how the values read, "
+               f"and which formats mislead.\n\n" if config.RECORD_ARM else
+               f"Read {paths.call}/{GUIDE} before the record: it says what each file holds, where each kind of fact "
+               f"(stage, histology, biomarkers, treatment, imaging and reports, labs, smoking, visits) lives, how the "
+               f"codes read, and which sources mislead.\n\n")
+            + f"Scratch files go in /tmp. Before answering, write {paths.call}/{FINDINGS}: "
             f"a short note of what you looked at and what you found that bears on the answer. Use no names, dates "
             f"or other identifiers in it. Then write {paths.call}/{OUTPUT} containing exactly one JSON object on "
             + answer_rules
