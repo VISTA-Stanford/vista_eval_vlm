@@ -275,7 +275,7 @@ def main() -> int:
         p = sub.add_parser(name)
         p.add_argument("--arm", required=True, choices=list(ra.ARMS))
         p.add_argument("--split", default="test", choices=SPLITS)
-    sub.add_parser("prompt").add_argument("--arm", required=True, choices=list(ra.ARMS))
+    sub.add_parser("prompt").add_argument("--arm", required=True, choices=[*ra.ARMS, *ra.CT_ARMS])
     args = ap.parse_args()
     return {"build": cmd_build, "scan": cmd_scan, "prompt": cmd_prompt}[args.cmd](args)
 

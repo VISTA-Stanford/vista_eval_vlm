@@ -66,13 +66,20 @@ if RECORD_ARM:
     import record_arms
 
     record_arms.layers(RECORD_ARM)  # raises on an unknown arm
+#: Arm 1b (Phil 2026-12-13): a CT arm reads its record arm's folder (record_arms.CT_ARMS) and adds the patient's CT
+#: from CT_DATA_DIR, the scan the died-2yr-ct task reads (last chest CT on or before this task's cutoff).
+WITH_CT = bool(RECORD_ARM) and RECORD_ARM in record_arms.CT_ARMS
+#: Zero-shot instructions (Phil 2026-12-13): the same question, answer format and v0 method, with none of what we add
+#: from our own knowledge: no death rate, no file descriptions, no cutoff sentence, no data guide. Works with any arm
+#: and with the full record (RECORD_ARM unset).
+ZERO_SHOT = os.environ.get("ZERO_SHOT", "0") == "1"
 #: The working copy the task reads: the same splits and pools plus patients/<id>/ (one parquet per OMOP table,
 #: notes.txt, registry_<table>.parquet, meta.json), rebuilt on local disk from the mount archive because tens
 #: of thousands of small files are hours on the gcsfuse mount and seconds locally (scripts/run_on_vm.sh does it).
 #: The optimizer never sees this folder (optimizer.forbidden lists it). It sees TRAIN only through its
 #: mistakes, and VAL only as a score.
 DATA_DIR = Path(os.environ.get("TASK_DATA_DIR", Path.home() / "data"
-                               / ("died-2yr-ehr-v1_7" + (f"-arm-{RECORD_ARM}" if RECORD_ARM else ""))))
+                               / ("died-2yr-ehr-v1_7" + (f"-arm-{record_arms.base(RECORD_ARM)}" if RECORD_ARM else ""))))
 #: Tuomo's patient summary as an extra input beside the record (Phil 2026-10-29: test v1 + summary once on the
 #: 200-patient VAL pool against v1's 0.739; a full run only if it helps). One LLM summary per patient dated exactly
 #: at this task's cutoff (llm_labels.text_llm_summary, rich text), pulled by scripts/pull_summaries.py into
@@ -108,6 +115,8 @@ if PROBES and not (ANSWER == "probability" and WITH_SUMMARY and not SUMMARY_ONLY
 PROBES_DIR = DATA_DIR / "probes"
 if RECORD_ARM and (WITH_SUMMARY or PROBES):
     raise SystemExit("RECORD_ARM is the record alone: no summary, no probes (the summary is written from the full record)")
+if ZERO_SHOT and (WITH_SUMMARY or PROBES or SUMMARY_ONLY or ANSWER != "probability"):
+    raise SystemExit("ZERO_SHOT=1 is built for ANSWER=probability on the record alone (no summary, no probes)")
 #: The CT task's data and id map (id -> person_id): this task reuses its ids, labels, splits and pools.
 CT_DATA_DIR = Path("/mnt/su-vista-uscentral1/chaudhari_lab/phil/died-2yr-ct-v1_7")
 ID_MAP_DIR = Path("/mnt/su-vista-uscentral1/chaudhari_lab/phil/died-2yr-ct-v1_7-private")
@@ -213,6 +222,7 @@ _DEFAULT_WORKDIR = ((f"{TASK_NAME}-surv" if SURVIVAL else f"{TASK_NAME}-prob")
                     + ("-summaryonly" if SUMMARY_ONLY else "-summary" if WITH_SUMMARY else "")
                     + ("-probes" if PROBES else "")
                     + (f"-arm-{RECORD_ARM}" if RECORD_ARM else "")
+                    + ("-zeroshot" if ZERO_SHOT else "")
                     if PROBABILITY else f"{TASK_NAME}-yesno" + (f"-arm-{RECORD_ARM}" if RECORD_ARM else ""))
 WORKDIR = Path(os.environ.get("TASK_WORKDIR", Path.home() / ".cache" / "alo-tasks" / _DEFAULT_WORKDIR)).resolve()
 
@@ -229,6 +239,8 @@ TOKEN_FILE = Path(os.environ.get("ALO_TOKEN_FILE", Path.home() / ".config" / "al
 #: The Claude Code version baked into the optimizer image; its tag must name it.
 CLAUDE_CODE_VERSION = "2.1.307"  # Vertex global verified from this image 2026-10-21
 OPTIMIZER_IMAGE_TAG = f"alo-{TASK_NAME}-optimizer:{CLAUDE_CODE_VERSION}"
+if WITH_CT:  # the same image plus pillow for the CT viewer (docker/optimizer-ct.Dockerfile); text arms keep theirs
+    OPTIMIZER_IMAGE_TAG = f"alo-{TASK_NAME}-ct-optimizer:{CLAUDE_CODE_VERSION}"
 WORKER_IMAGE_TAG = f"alo-{TASK_NAME}-worker:3.11.0"
 #: The route, one setting for the optimizer, the patient sessions and the search sessions (engine isolation.route).
 #: The seat ("anthropic", the token above) is the default. ALO_ROUTE=vertex runs one run on Vertex. Vertex bills

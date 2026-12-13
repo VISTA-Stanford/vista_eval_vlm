@@ -1,0 +1,2 @@
+# Arm 1b only: pillow for the CT viewer, the version the died-2yr-ct image pins.
+pillow==13.0.0

@@ -432,7 +432,7 @@ def cmd_print_prompt(args) -> int:
 def cmd_build_images(args) -> int:
     from isolation.image_pin import image_ref
 
-    builds = [(config.OPTIMIZER_IMAGE_TAG, "optimizer.Dockerfile", ["--build-arg", f"CLAUDE_CODE_VERSION={config.CLAUDE_CODE_VERSION}"])]
+    builds = [(config.OPTIMIZER_IMAGE_TAG, "optimizer-ct.Dockerfile" if config.WITH_CT else "optimizer.Dockerfile", ["--build-arg", f"CLAUDE_CODE_VERSION={config.CLAUDE_CODE_VERSION}"])]
     if not config.AGENTIC:  # agentic sessions run on the optimizer's image (it has Claude Code)
         builds.append((config.WORKER_IMAGE_TAG, "worker.Dockerfile", []))
     for tag, dockerfile, extra in builds:

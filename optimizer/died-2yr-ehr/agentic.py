@@ -37,6 +37,9 @@ GUIDE = "record_guide.md"
 #: plainly what was removed (agent-input-ablation spec: semi-minimal instructions, no hints at predictors).
 GUIDE_SRC = Path(__file__).resolve().parent / "context" / (
     f"patient_data_guide_{config.RECORD_ARM}.md" if config.RECORD_ARM else "patient_data_guide.md")
+#: Arm 1b's viewer: the died-2yr-ct task's own CT viewer, staged read-only beside the record as a fixed tool (not
+#: part of the optimized program). Its hash is in the prompt tag, so a change to it stops old passes being served.
+CT_VIEWER_SRC = Path(__file__).resolve().parents[1] / "died-2yr-ct" / "program_agentic_probability" / "tools" / "view_ct.py"
 #: Part of the key that decides whether a finished pass can be reused. Bump it whenever you change
 #: ``prompt`` below, or a pass run under the old wording is served again. The guide's hash is part of it, so an
 #: edit to the guide also stops old passes being served.
@@ -44,7 +47,9 @@ PROMPT_TAG = (f"died-2yr-ehr-v3-guide-{hashlib.sha256(GUIDE_SRC.read_bytes()).he
               + ("-summaryonly-bare-v1" if config.SUMMARY_ONLY else "-summary-v1" if config.WITH_SUMMARY else "")
               + ("-surv-v1" if config.SURVIVAL else "-prob-v1" if config.PROBABILITY else "")
               + ("-probes-v1" if config.PROBES else "")
-              + (f"-arm-{config.RECORD_ARM}-v1" if config.RECORD_ARM else ""))
+              + (f"-arm-{config.RECORD_ARM}-v1" if config.RECORD_ARM else "")
+              + (f"-ct-{hashlib.sha256(CT_VIEWER_SRC.read_bytes()).hexdigest()[:10]}" if config.WITH_CT else "")
+              + ("-zeroshot-v1" if config.ZERO_SHOT else ""))
 #: Probability mode: at most this many reasons are kept per answer (the prompt asks for 3 to 5).
 MAX_REASONS = 5
 #: The patient summary's name in the session's record folder (config.WITH_SUMMARY only).
@@ -98,6 +103,12 @@ def record_files(src: Path) -> list[Path]:
         raise RuntimeError(f"refusing to stage a record folder with {len(stray)} unexpected entries "
                            f"(first: {stray[0].name}); only the exporter's patient files may reach a session")
     return files
+
+
+def ct_line(call: str) -> str:
+    """Arm 1b: where the CT is and how to look at it (the same words in the guided and zero-shot prompts)."""
+    return (f"The patient's chest CT is the folder {call}/ct/ (ct.npz and meta.json). To look at it, run "
+            f"python3 -B {call}/tools/view_ct.py --help, then open the images it writes with the Read tool.\n")
 
 
 def arm_folder(rec: str) -> str:
@@ -295,8 +306,18 @@ def program_spec(forbidden):
             # Raises when a patient has no summary: the arm is only meaningful if every patient gets one.
             shutil.copy2(config.SUMMARY_DIR / f"{call.payload['id']}.txt", dest / SUMMARY)
             (dest / SUMMARY).chmod(0o444)
-        shutil.copy2(GUIDE_SRC, Path(folder) / GUIDE)
-        (Path(folder) / GUIDE).chmod(0o444)
+        if not config.ZERO_SHOT:  # zero-shot: no guide (Phil 2026-12-13)
+            shutil.copy2(GUIDE_SRC, Path(folder) / GUIDE)
+            (Path(folder) / GUIDE).chmod(0o444)
+        if config.WITH_CT:  # arm 1b: the CT the died-2yr-ct task reads, and its viewer as a fixed tool
+            for sub, files in (("ct", [config.CT_DATA_DIR / "patients" / call.payload["id"] / n for n in ("ct.npz", "meta.json")]),
+                               ("tools", [CT_VIEWER_SRC])):
+                d = Path(folder) / sub
+                d.mkdir()
+                d.chmod(0o755)
+                for f in files:
+                    shutil.copy2(f, d / f.name)
+                    (d / f.name).chmod(0o444)
         if config.PROBES:  # beside the record, fixed: the optimizer may change how it is used, never the scores
             # Raises when a patient has no probe file: build_probe_tool.py writes one for every TRAIN and VAL patient.
             shutil.copy2(config.PROBES_DIR / f"{call.payload['id']}.json", Path(folder) / PROBES_FILE)
@@ -348,13 +369,26 @@ def program_spec(forbidden):
                         f"And within 2 years? {ask}")
             cohort = (f"Of the patients in this group, {TRAIN_DEATH_RATE['1 year']} died within 1 year and "
                       f"{TRAIN_DEATH_RATE['2 years']} within 2 years.")
+        if config.ZERO_SHOT:  # the question, the record's location and format, the sandbox, the answer format: no more
+            return (
+                f"Follow the instructions in {paths.program}/{ENTRY}; any tools are in {paths.program}/tools/ (run "
+                f"Python with python3 -B).\n\n"
+                f"{question} Their medical record is the folder {rec}/: a real patient's de-identified record, "
+                f"OMOP-format parquet tables plus text files.\n"
+                + (ct_line(paths.call) if config.WITH_CT else "")
+                + "python3 has pandas, pyarrow and duckdb for the parquet files.\n\n"
+                f"Scratch files go in /tmp. Before answering, write {paths.call}/{FINDINGS}: "
+                f"a short note of what you looked at and what you found that bears on the answer. Use no names, dates "
+                f"or other identifiers in it. Then write {paths.call}/{OUTPUT} containing exactly one JSON object on "
+                + answer_rules
+            )
         return (
             f"Follow the instructions in {paths.program}/{ENTRY}; any tools are in {paths.program}/tools/ (run "
             f"Python with python3 -B).\n\n"
             f"{question} The patient has a thoracic cancer. Their medical record is the folder "
             f"{rec}/ and it stops 7 days before their first cancer treatment: nothing dated after that day is in it. "
             f"{cohort}\n\n"
-            + (arm_folder(rec) if config.RECORD_ARM else
+            + (arm_folder(rec) + (ct_line(paths.call) if config.WITH_CT else "") if config.RECORD_ARM else
             f"The folder (read-only):\n"
             f"- notes.txt: every clinical note in date order, each starting with a header line that begins "
             f"'===== NOTE'. Search it with grep.\n"

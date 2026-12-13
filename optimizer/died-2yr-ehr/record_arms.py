@@ -28,6 +28,9 @@ ARMS: dict[str, tuple[str, ...]] = {
     "primary-actions": ("primary", "actions"),
     "primary-actions-observations": ("primary", "actions", "observations"),
 }
+#: CT arms: a record arm's folder plus the patient's CT and a fixed viewer (arm 1b, Phil 2026-12-13). The record part
+#: is the named arm's build, read from its folder; agentic.py stages the CT beside it.
+CT_ARMS: dict[str, str] = {"primary-ct": "primary"}
 
 # ----------------------------------------------------------------------------------------------------------------
 # Tables. A table is either copied whole, or filtered by a SQL condition over its own columns (DuckDB). Where two
@@ -294,10 +297,15 @@ NEVER = ("full clinical notes (only the parts listed here)", "diagnosis codes", 
          "treatment plans")
 
 
+def base(arm: str) -> str:
+    """The record arm whose folder this arm reads: itself, or a CT arm's record arm."""
+    return CT_ARMS.get(arm, arm)
+
+
 def layers(arm: str) -> tuple[str, ...]:
-    if arm not in ARMS:
-        raise SystemExit(f"unknown record arm {arm!r}; one of {', '.join(ARMS)}")
-    return ARMS[arm]
+    if base(arm) not in ARMS:
+        raise SystemExit(f"unknown record arm {arm!r}; one of {', '.join([*ARMS, *CT_ARMS])}")
+    return ARMS[base(arm)]
 
 
 def tables(arm: str) -> dict[str, list[str | None]]:
